@@ -29,7 +29,16 @@ def test_build_notes_und_register():
     assert reg == {"themen": ["ODE"], "konzepte": [{"name": "RK4", "thema": "ODE", "vl": "05", "prio": "A"}]}
 
 
+def test_safe_html():
+    assert ap.safe_html("a<br>b <b>fett</b> <BR/>") == "a<br>b <b>fett</b> <BR>"
+    assert ap.safe_html('<img src=x onerror="alert(1)">') == '&lt;img src=x onerror="alert(1)"&gt;'
+    assert ap.safe_html("<script>x</script>") == "&lt;script&gt;x&lt;/script&gt;"
+    assert ap.safe_html('<b onclick="x">') == '&lt;b onclick="x"&gt;'
+    assert ap.safe_html("{{c1::\\( a < b \\)}}") == "{{c1::\\( a &lt; b \\)}}"
+
+
 if __name__ == "__main__":
+    test_safe_html()
     test_guess_vl()
     test_build_notes_und_register()
     print("ok")

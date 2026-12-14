@@ -12,6 +12,7 @@ Befehle (Details: python anki_pipeline.py <befehl> -h):
 import argparse
 import base64
 import datetime as dt
+import html
 import json
 import os
 import re
@@ -43,7 +44,9 @@ MAX_REGISTER_EINTRAEGE = 400
 
 def load_config():
     if not CONFIG_PATH.exists():
-        sys.exit("config.yaml fehlt. Kopiere zuerst die Vorlage: cp config.example.yaml config.yaml")
+        sys.exit(
+            "config.yaml fehlt. Kopiere zuerst die Vorlage: cp config.example.yaml config.yaml"
+        )
     cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8")) or {}
     cfg.setdefault("modell", "claude-sonnet-5-5")
     cfg.setdefault("deck_wurzel", "Uni")
@@ -114,6 +117,18 @@ def clean_thema(name):
 
 def tagify(text):
     return re.sub(r"[^\w\-:]+", "_", text.strip()).strip("_")
+
+
+ERLAUBTE_TAGS = "br|b|i|u|code|pre|ul|ol|li|sub|sup|hr"
+
+
+def safe_html(text):
+    """Claude-Text kann über präparierte PDFs Fremd-HTML enthalten (Prompt-Injection).
+    Alles escapen, dann nur attributlose Tags aus der Allowlist zurückholen."""
+    text = html.escape(text.replace("\t", " ").strip(), quote=False)
+    return re.sub(
+        rf"&lt;(/?)({ERLAUBTE_TAGS})\s*/?&gt;", r"<\1\2>", text, flags=re.IGNORECASE
+    )
 
 
 def guess_vl(dateiname):
@@ -387,6 +402,12 @@ def ask_claude_abo(cfg, system, content):
                 str(sys_file),
                 "--tools",
                 "Read",
+                # Read nur im Temp-Ordner: ein präpariertes PDF soll keine anderen
+                # Dateien in die Karten schleusen können (alles andere wird abgelehnt)
+                "--permission-mode",
+                "dontAsk",
+                "--allowedTools",
+                f"Read(/{tmp}/**)",
                 "--add-dir",
                 tmp,
                 "--setting-sources",
@@ -461,9 +482,9 @@ def build_notes(karten, cfg, fach, vl, lang):
             f"Thema::{tagify(thema)}",
             "pipeline::neu",
         ]
-        vorne = k["vorderseite"].replace("\t", " ").strip()
-        hinten = k["rueckseite"].replace("\t", " ").strip()
-        quelle = k["quelle"].replace("\t", " ").strip()
+        vorne = safe_html(k["vorderseite"])
+        hinten = safe_html(k["rueckseite"])
+        quelle = html.escape(k["quelle"].replace("\t", " ").strip())
         if k["art"] == "cloze":
             if "{{c" not in vorne:
                 print(f"  ! Lückentext ohne Lücke übersprungen: {vorne[:60]}")
