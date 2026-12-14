@@ -1,0 +1,12 @@
+# Persönliche Daten (Folien, Altklausuren, Register, erzeugte Karten, eigene Config)
+config.yaml
+faecher/
+output/
+*.zip
+
+# Python / System
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+.DS_Store

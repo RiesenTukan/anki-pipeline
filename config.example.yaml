@@ -1,0 +1,18 @@
+# Anki-Pipeline – Konfiguration (Erklärung in README.md)
+# Kopiere diese Datei nach config.yaml und trage deine Fächer ein.
+modell: claude-sonnet-5-5
+backend: abo                 # abo (Claude Code mit claude.ai-Login) | api (ANTHROPIC_API_KEY)
+deck_wurzel: Uni             # oberstes Deck in Anki
+ankiconnect_url: http://127.0.0.1:8765
+karten_pro_vl: 15-30
+faecher:
+  datenbanken:               # Kürzel, wird zum Ordnernamen unter faecher/
+    name: Datenbanken        # Deckname in Anki
+    sprache: de              # de | en | auto (= Sprache der Folien)
+    rechenanteil: mittel     # niedrig | mittel | hoch
+    schwerpunkt: ''          # optional: Hinweise an Claude, z. B. Fokus oder Fragestil
+  numerik:
+    name: Numerik
+    sprache: de
+    rechenanteil: hoch
+    schwerpunkt: 'ODE-Löser, Stabilität, Fehlerabschätzung'
