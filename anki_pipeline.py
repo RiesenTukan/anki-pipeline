@@ -34,8 +34,8 @@ OUTPUT_DIR = ROOT / "output"
 NOTE_BASIC = "Pipeline Basic"
 NOTE_CLOZE = "Pipeline Cloze"
 MAX_PAGES_PRO_ANFRAGE = 90  # Claude liest PDFs bis 100 Seiten inkl. Bildern
+MAX_PAGES_ABO = 10  # Read-Tool von Claude Code liest nur bis 10 Seiten ein PDF am Stück
 MAX_ZEICHEN_ALTKLAUSUREN = 120_000
-MAX_REGISTER_EINTRAEGE = 400
 
 # --------------------------------------------------------------------------
 # Konfiguration & Register
@@ -143,12 +143,13 @@ def guess_vl(dateiname):
     return f"{int(m.group(1)):02d}" if m else None
 
 
-def split_pdf(path):
+def split_pdf(path, client):
     """Teilt große PDFs in Stücke; liefert (pdf_bytes, erste_seite, letzte_seite)."""
+    max_pages = MAX_PAGES_ABO if client == "abo" else MAX_PAGES_PRO_ANFRAGE
     doc = fitz.open(path)
     teile = []
-    for start in range(0, doc.page_count, MAX_PAGES_PRO_ANFRAGE):
-        ende = min(start + MAX_PAGES_PRO_ANFRAGE, doc.page_count) - 1
+    for start in range(0, doc.page_count, max_pages):
+        ende = min(start + max_pages, doc.page_count) - 1
         teil = fitz.open()
         teil.insert_pdf(doc, from_page=start, to_page=ende)
         teile.append((teil.tobytes(garbage=3, deflate=True), start + 1, ende + 1))
@@ -350,10 +351,10 @@ def build_system(cfg, fach, altklausuren):
 
 def kontext_text(fach, reg, vl, lang, themen_lang):
     themen = ", ".join(reg["themen"]) or "(noch keine)"
-    eintraege = reg["konzepte"][-MAX_REGISTER_EINTRAEGE:]
     register = (
         "\n".join(
-            f"- {k['name']} [{k['thema']}, VL{k['vl']}, {k['prio']}]" for k in eintraege
+            f"- {k['name']} [{k['thema']}, VL{k['vl']}, {k['prio']}]"
+            for k in reg["konzepte"]
         )
         or "(leer)"
     )
@@ -378,7 +379,7 @@ def ask_claude_abo(cfg, system, content):
                 pdf.write_bytes(base64.b64decode(block["source"]["data"]))
                 prompt.append(
                     f"Lies die Folien-PDF {pdf} vollständig mit dem Read-Tool "
-                    "(alle Seiten, bei vielen Seiten in mehreren Aufrufen)."
+                    "(alle Seiten)."
                 )
             else:
                 prompt.append(block["text"])
@@ -395,7 +396,6 @@ def ask_claude_abo(cfg, system, content):
             [
                 "claude",
                 "-p",
-                "\n\n".join(prompt),
                 "--model",
                 cfg["modell"],
                 "--system-prompt-file",
@@ -419,8 +419,11 @@ def ask_claude_abo(cfg, system, content):
                 "--json-schema",
                 json.dumps(TOOL["input_schema"]),
             ],
+            # über stdin: als Argument sprengt das Register das Windows-Limit (32767 Zeichen)
+            input="\n\n".join(prompt),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",  # ein defektes Zeichen würde stdin sonst offen und claude hängen lassen
             env=env,
             cwd=tmp,
             timeout=1800,
@@ -654,14 +657,16 @@ def verarbeiten(client, anki, cfg, slug, fach, pdf, vl, lang, themen_lang, versc
     reg = load_register(slug)
     system = build_system(cfg, fach, altklausuren_text(slug))
     alle_karten, alle_konzepte, unklar = [], [], []
-    teile = split_pdf(pdf)
+    teile = split_pdf(pdf, client)
     for pdf_bytes, von, bis in teile:
         if len(teile) > 1:
             print(f"  Teil: Folien {von}–{bis}")
         hinweis = (
-            f"Dieses PDF enthält die Folien {von}–{bis}. Seite 1 des PDFs ist Folie {von}."
-            if von > 1
-            else "Seite N des PDFs ist Folie N."
+            f"Dieses PDF ist ein Ausschnitt: Folien {von}–{bis} von {teile[-1][2]}. "
+            f"Seite 1 des PDFs ist Folie {von}, auch wenn "
+            "auf den Folien andere Nummern aufgedruckt sind."
+            if len(teile) > 1
+            else "Seite N des PDFs ist Folie N, auch wenn andere Nummern aufgedruckt sind."
         )
         content = [
             {

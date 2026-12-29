@@ -1,5 +1,11 @@
 """Schnelltest ohne Anki und ohne Claude: python test_pipeline.py"""
 
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from unittest import mock
+
 import anki_pipeline as ap
 
 
@@ -29,6 +35,15 @@ def test_build_notes_und_register():
     assert reg == {"themen": ["ODE"], "konzepte": [{"name": "RK4", "thema": "ODE", "vl": "05", "prio": "A"}]}
 
 
+def test_kontext_zeigt_alle_konzepte():
+    # sonst erstellt Claude zu alten Konzepten erneut Karten
+    reg = {"themen": ["T"], "konzepte": [
+        {"name": f"K{i}", "thema": "T", "vl": "01", "prio": "A"} for i in range(1000)
+    ]}
+    text = ap.kontext_text({"name": "Numerik"}, reg, "02", "de", "de")
+    assert all(f"- K{i} [" in text for i in range(1000))
+
+
 def test_safe_html():
     assert ap.safe_html("a<br>b <b>fett</b> <BR/>") == "a<br>b <b>fett</b> <BR>"
     assert ap.safe_html('<img src=x onerror="alert(1)">') == '&lt;img src=x onerror="alert(1)"&gt;'
@@ -37,8 +52,56 @@ def test_safe_html():
     assert ap.safe_html("{{c1::\\( a < b \\)}}") == "{{c1::\\( a &lt; b \\)}}"
 
 
+def test_abo_antwort_ist_utf8():
+    # Windows liest Prozessausgaben sonst als cp1252: "Antikörper" -> "AntikÃ¶rper"
+    code = (
+        "import sys; sys.stdout.buffer.write("
+        "'{\"structured_output\": {\"unklar\": [\"Antikörper\"]}}'.encode('utf-8'))"
+    )
+    echt = subprocess.run
+    with mock.patch.object(
+        ap.subprocess, "run", lambda cmd, **kw: echt([sys.executable, "-c", code], **kw)
+    ):
+        data = ap.ask_claude_abo({"modell": "x"}, [], [])
+    assert data["unklar"] == ["Antikörper"]
+
+
+def test_abo_langer_prompt():
+    # Windows erlaubt höchstens 32767 Zeichen pro Befehl (WinError 206), das Register wächst
+    code = (
+        "import sys, json; t = sys.stdin.buffer.read().decode('utf-8'); "
+        "print(json.dumps({'structured_output': {'unklar': [t]}}))"
+    )
+    text = "Hämoglobin " * 5000 + "\ud83d"  # halbes Emoji: darf nicht hängen
+    echt = subprocess.run
+    with mock.patch.object(
+        ap.subprocess,
+        "run",
+        lambda cmd, **kw: echt([sys.executable, "-c", code, *cmd[1:]], **kw),
+    ):
+        data = ap.ask_claude_abo({"modell": "x"}, [], [{"type": "text", "text": text}])
+    assert data["unklar"] == [text.replace("\ud83d", "?")]
+
+
+def test_split_pdf_abo_liest_alle_folien():
+    with tempfile.TemporaryDirectory() as tmp:
+        pfad = Path(tmp) / "VL08.pdf"
+        with ap.fitz.open() as doc:
+            for _ in range(48):
+                doc.new_page()
+            doc.save(pfad)
+        abo = [(von, bis) for _, von, bis in ap.split_pdf(pfad, "abo")]
+        api = [(von, bis) for _, von, bis in ap.split_pdf(pfad, object())]
+    assert abo == [(1, 10), (11, 20), (21, 30), (31, 40), (41, 48)]
+    assert api == [(1, 48)]
+
+
 if __name__ == "__main__":
+    test_split_pdf_abo_liest_alle_folien()
+    test_abo_antwort_ist_utf8()
+    test_abo_langer_prompt()
     test_safe_html()
     test_guess_vl()
     test_build_notes_und_register()
+    test_kontext_zeigt_alle_konzepte()
     print("ok")

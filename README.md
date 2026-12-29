@@ -120,7 +120,7 @@ Die Themen (Unterdecks) bleiben immer in der Standardsprache des Fachs, damit be
 
 - **Ohne Anki:** Läuft Anki nicht, schreibt die Pipeline nur eine Datei unter `output/<fach>/`. Die kannst du später über *Datei → Importieren* einlesen; Deck, Notiztyp und Tags stehen schon drin.
 - **Duplikate** (gleiche Vorderseite) werden beim Senden an Anki übersprungen.
-- **Große PDFs** über 90 Seiten werden automatisch in Teile zerlegt.
+- **Große PDFs** werden automatisch in Teile zerlegt: bei `backend: abo` über 10 Seiten, bei `backend: api` über 90 Seiten.
 - **Gedächtnis pro Fach:** `faecher/<fach>/register.json` enthält Themen und abgedeckte Konzepte. Ist ein Thema falsch benannt, kannst du es dort umbenennen; die bestehenden Anki-Decks benennst du in Anki selbst um.
 - **Kosten** (nur bei `backend: api`): pro Anfrage. Die Altklausuren werden gecacht, mehrere PDFs hintereinander sind dadurch günstiger.
 - **Port belegt?** AnkiConnect lauscht auf `127.0.0.1:8765`. Blockiert ein anderes Programm den Port, ist Anki „nicht erreichbar“. Dann das andere Programm beenden oder in AnkiConnect und `ankiconnect_url` einen anderen Port eintragen.
