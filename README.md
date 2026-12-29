@@ -24,7 +24,7 @@ Uni
 ## Voraussetzungen
 
 - Python 3.10 oder neuer
-- [Anki](https://apps.ankiweb.net/) (Desktop) mit dem Add-on **AnkiConnect**
+- [Anki](https://apps.ankiweb.net/) (Desktop), am bequemsten mit dem Add-on **AnkiConnect**. Es geht auch [ohne Add-on](#gut-zu-wissen).
 - Zugang zu Claude, eine der beiden Varianten:
   - **Abo** (Standard): [Claude Code](https://docs.claude.com/en/docs/claude-code) installiert und mit deinem claude.ai-Konto (Pro/Max) eingeloggt. Kein API-Key nötig.
   - **API**: ein API-Key von [console.anthropic.com](https://console.anthropic.com). Abgerechnet wird pro Anfrage.
@@ -44,7 +44,7 @@ Uni
    cp config.example.yaml config.yaml
    ```
    Trage in `config.yaml` deine Fächer ein (siehe [Fächer konfigurieren](#fächer-konfigurieren)). Die Datei bleibt lokal und wird nicht ins Repo eingecheckt.
-3. In Anki **AnkiConnect** installieren: *Extras → Erweiterungen → Erweiterungen herunterladen*, Code `2055492159`, dann Anki neu starten.
+3. In Anki **AnkiConnect** installieren: *Extras → Erweiterungen → Erweiterungen herunterladen*, Code `2055492159`, dann Anki neu starten. Ohne Add-on stattdessen einmal `notiztypen.apkg` importieren (siehe [Gut zu wissen](#gut-zu-wissen)).
 4. Claude-Zugang wählen (`backend` in `config.yaml`):
    - `abo`: einmal `claude` im Terminal starten und einloggen.
    - `api`: API-Key setzen.
@@ -54,7 +54,7 @@ Uni
    ```bash
    python anki_pipeline.py init
    ```
-   Das legt pro Fach den Ordner `faecher/<fach>/` an (mit `inbox/`, `processed/`, `altklausuren/`) und in Anki die Notiztypen `Pipeline Basic` und `Pipeline Cloze` sowie die Fach-Decks.
+   Das legt pro Fach den Ordner `faecher/<fach>/` an (mit `inbox/`, `processed/`, `altklausuren/`) und in Anki die Notiztypen `Pipeline Basic` und `Pipeline Cloze` sowie die Fach-Decks. Ohne Add-on legt `init` nur die Ordner an; die Meldung „Anki nicht erreichbar“ kannst du dann ignorieren.
 6. Optional, aber empfohlen: Altklausuren und Übungen mit Musterlösung nach `faecher/<fach>/altklausuren/` legen (PDF, TXT oder MD). Ohne sie funktioniert es auch, die Priorisierung ist dann aber weniger treffsicher.
 7. In Anki unter *Deck-Optionen*:
    - *Erweitert*: **FSRS** aktivieren, gewünschte Behaltensrate ca. 0,9.
@@ -123,7 +123,8 @@ Die Themen (bei `deck_modus: thema` die Unterdecks) bleiben immer in der Standar
 
 ## Gut zu wissen
 
-- **Ohne Anki:** Läuft Anki nicht, schreibt die Pipeline nur eine Datei unter `output/<fach>/`. Die kannst du später über *Datei → Importieren* einlesen; Deck, Notiztyp und Tags stehen schon drin.
+- **Ohne Add-on:** Importiere einmalig `notiztypen.apkg` aus diesem Ordner (Doppelklick). Das legt die Notiztypen `Pipeline Basic` und `Pipeline Cloze` an; das mitgelieferte Beispieldeck kannst du danach löschen. Ab dann lassen sich alle Dateien aus `output/` über *Datei → Importieren* einlesen. Fehlen die Notiztypen, meldet Anki „Notiztyp fehlt“. Wer eine txt-Datei von dir bekommt, braucht `notiztypen.apkg` ebenfalls einmal.
+- **Ohne laufendes Anki:** Dann schreibt die Pipeline nur eine Datei unter `output/<fach>/`. Die kannst du später über *Datei → Importieren* einlesen; Deck, Notiztyp und Tags stehen schon drin.
 - **Duplikate** (gleiche Vorderseite) werden beim Senden an Anki übersprungen.
 - **Große PDFs** werden automatisch in Teile zerlegt: bei `backend: abo` über 10 Seiten, bei `backend: api` über 90 Seiten.
 - **Gedächtnis pro Fach:** `faecher/<fach>/register.json` enthält Themen und abgedeckte Konzepte. Ist ein Thema falsch benannt, kannst du es dort umbenennen; die bestehenden Anki-Decks (bei `deck_modus: thema`) benennst du in Anki selbst um.
