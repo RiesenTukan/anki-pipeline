@@ -1,16 +1,16 @@
 # Anki-Pipeline: Vorlesungsfolien → Anki-Karteikarten
 
-Du legst die Folien einer Vorlesung als PDF in einen Ordner, startest einen Befehl, und die Karteikarten landen sortiert nach Fach und Thema direkt in Anki. Claude liest dabei die Folien (auch Diagramme und Formeln), gleicht sie mit deinen Altklausuren ab und merkt sich pro Fach, welche Konzepte schon abgedeckt sind. So entstehen keine doppelten Karten, und spätere Vorlesungen bauen auf früheren auf.
+Du legst die Folien einer Vorlesung als PDF in einen Ordner, startest einen Befehl, und die Karteikarten landen sortiert nach Fach und Thema (oder Vorlesung) direkt in Anki. Claude liest dabei die Folien (auch Diagramme und Formeln), gleicht sie mit deinen Altklausuren ab und merkt sich pro Fach, welche Konzepte schon abgedeckt sind. So entstehen keine doppelten Karten, und spätere Vorlesungen bauen auf früheren auf.
 
 ```
 Uni
-├── Datenbanken
+├── Datenbanken          (deck_modus: thema)
 │   ├── Normalisierung
 │   ├── SQL
 │   └── Transaktionen
-└── Numerik
-    ├── Interpolation
-    └── ODE-Löser
+└── Numerik              (deck_modus: vorlesung)
+    ├── VL01
+    └── VL02
 ```
 
 **Was die Karten auszeichnet**
@@ -24,7 +24,7 @@ Uni
 ## Voraussetzungen
 
 - Python 3.10 oder neuer
-- [Anki](https://apps.ankiweb.net/) (Desktop) mit dem Add-on **AnkiConnect**
+- [Anki](https://apps.ankiweb.net/) (Desktop), am bequemsten mit dem Add-on **AnkiConnect**. Es geht auch [ohne Add-on](#gut-zu-wissen).
 - Zugang zu Claude, eine der beiden Varianten:
   - **Abo** (Standard): [Claude Code](https://docs.claude.com/en/docs/claude-code) installiert und mit deinem claude.ai-Konto (Pro/Max) eingeloggt. Kein API-Key nötig.
   - **API**: ein API-Key von [console.anthropic.com](https://console.anthropic.com). Abgerechnet wird pro Anfrage.
@@ -44,7 +44,7 @@ Uni
    cp config.example.yaml config.yaml
    ```
    Trage in `config.yaml` deine Fächer ein (siehe [Fächer konfigurieren](#fächer-konfigurieren)). Die Datei bleibt lokal und wird nicht ins Repo eingecheckt.
-3. In Anki **AnkiConnect** installieren: *Extras → Erweiterungen → Erweiterungen herunterladen*, Code `2055492159`, dann Anki neu starten.
+3. In Anki **AnkiConnect** installieren: *Extras → Erweiterungen → Erweiterungen herunterladen*, Code `2055492159`, dann Anki neu starten. Ohne Add-on stattdessen einmal `notiztypen.apkg` importieren (siehe [Gut zu wissen](#gut-zu-wissen)).
 4. Claude-Zugang wählen (`backend` in `config.yaml`):
    - `abo`: einmal `claude` im Terminal starten und einloggen.
    - `api`: API-Key setzen.
@@ -54,11 +54,14 @@ Uni
    ```bash
    python anki_pipeline.py init
    ```
-   Das legt pro Fach den Ordner `faecher/<fach>/` an (mit `inbox/`, `processed/`, `altklausuren/`) und in Anki die Notiztypen `Pipeline Basic` und `Pipeline Cloze` sowie die Fach-Decks.
+   Das legt pro Fach den Ordner `faecher/<fach>/` an (mit `inbox/`, `processed/`, `altklausuren/`) und in Anki die Notiztypen `Pipeline Basic` und `Pipeline Cloze` sowie die Fach-Decks. Ohne Add-on legt `init` nur die Ordner an; die Meldung „Anki nicht erreichbar“ kannst du dann ignorieren.
 6. Optional, aber empfohlen: Altklausuren und Übungen mit Musterlösung nach `faecher/<fach>/altklausuren/` legen (PDF, TXT oder MD). Ohne sie funktioniert es auch, die Priorisierung ist dann aber weniger treffsicher.
 7. In Anki unter *Deck-Optionen*:
    - *Erweitert*: **FSRS** aktivieren, gewünschte Behaltensrate ca. 0,9.
-   - *Anzeigereihenfolge*: **Sammelreihenfolge neuer Karten** auf *Aufsteigende Position* stellen. Dann kommen die Karten in der Reihenfolge, in der sie aufeinander aufbauen, statt Unterdeck für Unterdeck.
+   - *Anzeigereihenfolge*: **Einsammelreihenfolge für neue Karten** passend zum `deck_modus` des Fachs stellen. Es zählt die Einstellung des Decks, das du zum Lernen anklickst.
+     - `thema`: *Positionsnummer (aufsteigend)*. Dann kommen die Karten in der Reihenfolge, in der sie aufeinander aufbauen, statt Unterdeck für Unterdeck.
+     - `vorlesung`: *Stapel*. Dann kommt VL01 vor VL02, auch wenn du die Vorlesungen nicht der Reihe nach verarbeitet hast.
+     - Nutzen deine Fächer verschiedene Modi, gib einem davon vorher in den Deck-Optionen ein eigenes Stapelprofil (*Stapelprofil hinzufügen*). Sonst gilt jede Änderung für alle Decks mit demselben Profil.
 
 ## Fächer konfigurieren
 
@@ -69,10 +72,12 @@ faecher:
   numerik:                   # Kürzel, wird zum Ordnernamen
     name: Numerik            # Deckname in Anki
     sprache: de              # de | en | auto (= Sprache der Folien)
+    deck_modus: vorlesung    # thema | vorlesung
     rechenanteil: hoch       # niedrig | mittel | hoch
     schwerpunkt: 'ODE-Löser, Stabilität, Fehlerabschätzung'   # optional
 ```
 
+- `deck_modus`: in welches Unterdeck die Karten kommen, pro Fach einstellbar. `thema` (Standard) = `Uni::Numerik::ODE-Löser`, `vorlesung` = `Uni::Numerik::VL05`. Inhalt und Tags der Karten sind in beiden Modi gleich. Nachträglich umstellen: siehe [Gut zu wissen](#gut-zu-wissen).
 - `rechenanteil`: wie viele Rechen- und Anwendungskarten. `niedrig` = nur, wenn sie in den Altklausuren vorkommen, `hoch` = etwa ein Drittel.
 - `schwerpunkt`: freier Text, der direkt an Claude geht. Hier kannst du zum Beispiel beschreiben, was in deinem `altklausuren/`-Ordner liegt, wie die Klausur fragt oder dass ein PDF ein ganzes Kapitel enthält und daher mehr Karten braucht.
 - `modell`: welches Claude-Modell genutzt wird (Standard `claude-sonnet-5-5`).
@@ -114,14 +119,19 @@ python anki_pipeline.py status
 - Eine schon verarbeitete VL zusätzlich in der anderen Sprache:
   `python anki_pipeline.py run --fach numerik --datei faecher/numerik/processed/VL05_ODE.pdf --lang en`
 
-Die Themen (Unterdecks) bleiben immer in der Standardsprache des Fachs, damit beim Wechseln keine doppelten Decks entstehen. Fachbegriffe ergänzt Claude in der jeweils anderen Sprache in Klammern. Wer nur eine Sprache lernen will, filtert in Anki mit `tag:Sprache::en`.
+Die Themen (bei `deck_modus: thema` die Unterdecks) bleiben immer in der Standardsprache des Fachs, damit beim Wechseln keine doppelten Themen entstehen. Fachbegriffe ergänzt Claude in der jeweils anderen Sprache in Klammern. Wer nur eine Sprache lernen will, filtert in Anki mit `tag:Sprache::en`.
 
 ## Gut zu wissen
 
-- **Ohne Anki:** Läuft Anki nicht, schreibt die Pipeline nur eine Datei unter `output/<fach>/`. Die kannst du später über *Datei → Importieren* einlesen; Deck, Notiztyp und Tags stehen schon drin.
+- **Ohne Add-on:** Importiere einmalig `notiztypen.apkg` aus diesem Ordner (Doppelklick). Das legt die Notiztypen `Pipeline Basic` und `Pipeline Cloze` an; das mitgelieferte Beispieldeck kannst du danach löschen. Ab dann lassen sich alle Dateien aus `output/` über *Datei → Importieren* einlesen. Fehlen die Notiztypen, meldet Anki „Notiztyp fehlt“. Wer eine txt-Datei von dir bekommt, braucht `notiztypen.apkg` ebenfalls einmal.
+- **Ohne laufendes Anki:** Dann schreibt die Pipeline nur eine Datei unter `output/<fach>/`. Die kannst du später über *Datei → Importieren* einlesen; Deck, Notiztyp und Tags stehen schon drin.
 - **Duplikate** (gleiche Vorderseite) werden beim Senden an Anki übersprungen.
-- **Große PDFs** über 90 Seiten werden automatisch in Teile zerlegt.
-- **Gedächtnis pro Fach:** `faecher/<fach>/register.json` enthält Themen und abgedeckte Konzepte. Ist ein Thema falsch benannt, kannst du es dort umbenennen; die bestehenden Anki-Decks benennst du in Anki selbst um.
+- **Große PDFs** werden automatisch in Teile zerlegt: bei `backend: abo` über 10 Seiten, bei `backend: api` über 90 Seiten.
+- **Gedächtnis pro Fach:** `faecher/<fach>/register.json` enthält Themen und abgedeckte Konzepte. Ist ein Thema falsch benannt, kannst du es dort umbenennen; die bestehenden Anki-Decks (bei `deck_modus: thema`) benennst du in Anki selbst um.
+- **`deck_modus` wechseln:** Gilt nur für neue Karten. Vorhandene verschiebst du in Anki unter *Durchsuchen*, der Lernfortschritt bleibt dabei erhalten; erneutes Verarbeiten oder Importieren verschiebt sie nicht.
+  - Zu `vorlesung`: `tag:VL05 "deck:Uni::Numerik"` suchen, alle markieren, *In anderen Stapel verschieben* nach `Uni::Numerik::VL05`.
+  - Zu `thema`: genauso mit `tag:Thema::Interpolation "deck:Uni::Numerik"` nach `Uni::Numerik::Interpolation`.
+  - Alte Decks erst löschen, wenn sie leer sind (sonst löschst du die Karten mit), und die Einsammelreihenfolge anpassen (Einrichtung, Schritt 7).
 - **Kosten** (nur bei `backend: api`): pro Anfrage. Die Altklausuren werden gecacht, mehrere PDFs hintereinander sind dadurch günstiger.
 - **Port belegt?** AnkiConnect lauscht auf `127.0.0.1:8765`. Blockiert ein anderes Programm den Port, ist Anki „nicht erreichbar“. Dann das andere Programm beenden oder in AnkiConnect und `ankiconnect_url` einen anderen Port eintragen.
 

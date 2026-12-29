@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Anki-Pipeline: Vorlesungsfolien -> Anki-Karten, sortiert nach Fach und Thema.
+"""Anki-Pipeline: Vorlesungsfolien -> Anki-Karten, sortiert nach Fach und Thema oder Vorlesung.
 
 Befehle (Details: python anki_pipeline.py <befehl> -h):
   init      Ordner und Anki-Notiztypen anlegen
@@ -34,8 +34,19 @@ OUTPUT_DIR = ROOT / "output"
 NOTE_BASIC = "Pipeline Basic"
 NOTE_CLOZE = "Pipeline Cloze"
 MAX_PAGES_PRO_ANFRAGE = 90  # Claude liest PDFs bis 100 Seiten inkl. Bildern
+MAX_PAGES_ABO = 10  # Read-Tool von Claude Code liest nur bis 10 Seiten ein PDF am Stück
 MAX_ZEICHEN_ALTKLAUSUREN = 120_000
-MAX_REGISTER_EINTRAEGE = 400
+
+CONFIG_KEYS = (
+    "modell",
+    "backend",
+    "deck_wurzel",
+    "ankiconnect_url",
+    "karten_pro_vl",
+    "faecher",
+)
+FACH_KEYS = ("name", "sprache", "deck_modus", "rechenanteil", "schwerpunkt")
+DECK_MODI = ("thema", "vorlesung")
 
 # --------------------------------------------------------------------------
 # Konfiguration & Register
@@ -52,8 +63,39 @@ def load_config():
     cfg.setdefault("deck_wurzel", "Uni")
     cfg.setdefault("ankiconnect_url", "http://127.0.0.1:8765")
     cfg.setdefault("karten_pro_vl", "15-30")
-    cfg.setdefault("faecher", {})
+    cfg["faecher"] = cfg.get("faecher") or {}
+    check_config(cfg)
     return cfg
+
+
+def check_config(cfg):
+    """Tippfehler sofort melden, statt sie zu ignorieren oder später abzustürzen."""
+    for key in cfg:
+        if key not in CONFIG_KEYS:
+            tipp = " Gehört eingerückt unter ein Fach." if key in FACH_KEYS else ""
+            sys.exit(
+                f"config.yaml: unbekannter Eintrag '{key}'.{tipp} "
+                f"Erlaubt: {', '.join(CONFIG_KEYS)}"
+            )
+    if not isinstance(cfg["faecher"], dict):
+        sys.exit("config.yaml: faecher ist falsch aufgebaut (siehe config.example.yaml).")
+    for slug, fach in cfg["faecher"].items():
+        ort = f"config.yaml, Fach '{slug}'"
+        fach = fach if isinstance(fach, dict) else {}
+        for key in fach:
+            if key not in FACH_KEYS:
+                sys.exit(
+                    f"{ort}: unbekannter Eintrag '{key}'. Erlaubt: {', '.join(FACH_KEYS)}"
+                )
+        if not fach.get("name"):
+            sys.exit(f"{ort}: 'name' fehlt (Einrückung prüfen).")
+        for key, erlaubt in (
+            ("deck_modus", DECK_MODI),
+            ("sprache", tuple(SPRACH_ANWEISUNG)),
+            ("rechenanteil", tuple(RECHENANTEIL)),
+        ):
+            if key in fach and fach[key] not in erlaubt:
+                sys.exit(f"{ort}: {key} ist '{fach[key]}', erlaubt: {' | '.join(erlaubt)}")
 
 
 def save_config(cfg):
@@ -143,12 +185,13 @@ def guess_vl(dateiname):
     return f"{int(m.group(1)):02d}" if m else None
 
 
-def split_pdf(path):
+def split_pdf(path, client):
     """Teilt große PDFs in Stücke; liefert (pdf_bytes, erste_seite, letzte_seite)."""
+    max_pages = MAX_PAGES_ABO if client == "abo" else MAX_PAGES_PRO_ANFRAGE
     doc = fitz.open(path)
     teile = []
-    for start in range(0, doc.page_count, MAX_PAGES_PRO_ANFRAGE):
-        ende = min(start + MAX_PAGES_PRO_ANFRAGE, doc.page_count) - 1
+    for start in range(0, doc.page_count, max_pages):
+        ende = min(start + max_pages, doc.page_count) - 1
         teil = fitz.open()
         teil.insert_pdf(doc, from_page=start, to_page=ende)
         teile.append((teil.tobytes(garbage=3, deflate=True), start + 1, ende + 1))
@@ -350,10 +393,10 @@ def build_system(cfg, fach, altklausuren):
 
 def kontext_text(fach, reg, vl, lang, themen_lang):
     themen = ", ".join(reg["themen"]) or "(noch keine)"
-    eintraege = reg["konzepte"][-MAX_REGISTER_EINTRAEGE:]
     register = (
         "\n".join(
-            f"- {k['name']} [{k['thema']}, VL{k['vl']}, {k['prio']}]" for k in eintraege
+            f"- {k['name']} [{k['thema']}, VL{k['vl']}, {k['prio']}]"
+            for k in reg["konzepte"]
         )
         or "(leer)"
     )
@@ -378,7 +421,7 @@ def ask_claude_abo(cfg, system, content):
                 pdf.write_bytes(base64.b64decode(block["source"]["data"]))
                 prompt.append(
                     f"Lies die Folien-PDF {pdf} vollständig mit dem Read-Tool "
-                    "(alle Seiten, bei vielen Seiten in mehreren Aufrufen)."
+                    "(alle Seiten)."
                 )
             else:
                 prompt.append(block["text"])
@@ -395,7 +438,6 @@ def ask_claude_abo(cfg, system, content):
             [
                 "claude",
                 "-p",
-                "\n\n".join(prompt),
                 "--model",
                 cfg["modell"],
                 "--system-prompt-file",
@@ -419,8 +461,11 @@ def ask_claude_abo(cfg, system, content):
                 "--json-schema",
                 json.dumps(TOOL["input_schema"]),
             ],
+            # über stdin: als Argument sprengt das Register das Windows-Limit (32767 Zeichen)
+            input="\n\n".join(prompt),
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",  # ein defektes Zeichen würde stdin sonst offen und claude hängen lassen
             env=env,
             cwd=tmp,
             timeout=1800,
@@ -473,7 +518,8 @@ def build_notes(karten, cfg, fach, vl, lang):
     notes = []
     for k in karten:
         thema = clean_thema(k["thema"])
-        deck = f"{cfg['deck_wurzel']}::{fach['name']}::{thema}"
+        unterdeck = f"VL{vl}" if fach.get("deck_modus") == "vorlesung" else thema
+        deck = f"{cfg['deck_wurzel']}::{fach['name']}::{unterdeck}"
         tags = [
             f"VL{vl}",
             f"Prio::{k['prio']}",
@@ -650,18 +696,20 @@ def ausgabe(data, notes_n, hinzu, doppelt, tsv):
 
 
 def verarbeiten(client, anki, cfg, slug, fach, pdf, vl, lang, themen_lang, verschieben):
-    print(f"\n[{fach['name']}] {pdf.name} -> VL{vl} ({lang})")
+    print(f"\n[{fach['name']}] {pdf.name} -> VL{vl} ({lang}, Decks: {fach.get('deck_modus', 'thema')})")
     reg = load_register(slug)
     system = build_system(cfg, fach, altklausuren_text(slug))
     alle_karten, alle_konzepte, unklar = [], [], []
-    teile = split_pdf(pdf)
+    teile = split_pdf(pdf, client)
     for pdf_bytes, von, bis in teile:
         if len(teile) > 1:
             print(f"  Teil: Folien {von}–{bis}")
         hinweis = (
-            f"Dieses PDF enthält die Folien {von}–{bis}. Seite 1 des PDFs ist Folie {von}."
-            if von > 1
-            else "Seite N des PDFs ist Folie N."
+            f"Dieses PDF ist ein Ausschnitt: Folien {von}–{bis} von {teile[-1][2]}. "
+            f"Seite 1 des PDFs ist Folie {von}, auch wenn "
+            "auf den Folien andere Nummern aufgedruckt sind."
+            if len(teile) > 1
+            else "Seite N des PDFs ist Folie N, auch wenn andere Nummern aufgedruckt sind."
         )
         content = [
             {
@@ -747,7 +795,12 @@ def cmd_run(args):
         if args.datei:
             pdfs, verschieben = [Path(args.datei)], False
         else:
-            pdfs, verschieben = sorted((fach_dir(slug) / "inbox").glob("*.pdf")), True
+            # nach VL-Nummer: spätere Vorlesungen bauen auf dem Register der früheren auf
+            pdfs = sorted(
+                (fach_dir(slug) / "inbox").glob("*.pdf"),
+                key=lambda p: (guess_vl(p.name) or "", p.name),
+            )
+            verschieben = True
         for pdf in pdfs:
             gefunden = True
             vl = f"{int(args.vl):02d}" if args.vl else guess_vl(pdf.name)
@@ -798,7 +851,7 @@ def cmd_fehler(args):
             "konzepte darf leer bleiben.\n\nFEHLER:\n" + text,
         }
     ]
-    print(f"\n[{fach['name']}] Fehlerkarten VL{vl} ({lang})")
+    print(f"\n[{fach['name']}] Fehlerkarten VL{vl} ({lang}, Decks: {fach.get('deck_modus', 'thema')})")
     data = ask_claude(client, cfg, system, content)
     notes = build_notes(data["karten"], cfg, fach, vl, lang)
     for n in notes:
