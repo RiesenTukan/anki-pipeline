@@ -9,10 +9,12 @@ faecher:
   datenbanken:               # Kürzel, wird zum Ordnernamen unter faecher/
     name: Datenbanken        # Deckname in Anki
     sprache: de              # de | en | auto (= Sprache der Folien)
+    deck_modus: thema        # thema (Uni::Datenbanken::SQL) | vorlesung (Uni::Datenbanken::VL05)
     rechenanteil: mittel     # niedrig | mittel | hoch
     schwerpunkt: ''          # optional: Hinweise an Claude, z. B. Fokus oder Fragestil
   numerik:
     name: Numerik
     sprache: de
+    deck_modus: vorlesung
     rechenanteil: hoch
     schwerpunkt: 'ODE-Löser, Stabilität, Fehlerabschätzung'

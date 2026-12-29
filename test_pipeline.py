@@ -96,7 +96,94 @@ def test_split_pdf_abo_liest_alle_folien():
     assert api == [(1, 48)]
 
 
+def test_deck_modus():
+    cfg = {"deck_wurzel": "Uni"}
+    karten = [
+        {"art": "basic", "thema": t, "typ": "Definition", "prio": "A",
+         "vorderseite": f"Frage {i}", "rueckseite": "x", "quelle": "VL05"}
+        for i, t in enumerate(["ODE", "Fehler", "ODE"])
+    ]
+
+    def decks(**extra):
+        return ap.build_notes(karten, cfg, {"name": "Numerik", **extra}, "05", "de")
+
+    themen = ["Uni::Numerik::ODE", "Uni::Numerik::Fehler", "Uni::Numerik::ODE"]
+    assert [n["deckName"] for n in decks()] == themen
+    assert [n["deckName"] for n in decks(deck_modus="thema")] == themen
+    notes = decks(deck_modus="vorlesung")
+    assert [n["deckName"] for n in notes] == ["Uni::Numerik::VL05"] * 3
+    assert [n["fields"]["Front"] for n in notes] == ["Frage 0", "Frage 1", "Frage 2"]
+    assert "Thema::Fehler" in notes[1]["tags"]
+
+
+def config_laden(text):
+    with tempfile.TemporaryDirectory() as tmp:
+        pfad = Path(tmp) / "config.yaml"
+        pfad.write_text(text, encoding="utf-8")
+        with mock.patch.object(ap, "CONFIG_PATH", pfad):
+            return ap.load_config()
+
+
+def test_config_gueltig():
+    cfg = config_laden(
+        "faecher:\n  a:\n    name: A\n    deck_modus: vorlesung\n"
+        "  b:\n    name: B\n    schwerpunkt:\n"
+    )
+    assert cfg["faecher"]["a"]["deck_modus"] == "vorlesung"
+    assert "deck_modus" not in cfg["faecher"]["b"]  # Standard: thema
+    assert config_laden("faecher:\n")["faecher"] == {}
+    # Vorlage und erlaubte Schlüssel dürfen nicht auseinanderlaufen
+    config_laden((ap.ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+
+
+def test_config_tippfehler():
+    faelle = {
+        "deck_wurzl: Uni": "deck_wurzl",
+        "deck_modus: vorlesung": "unter ein Fach",
+        "faecher:\n  num:\n    bc: Numerik": "'bc'",
+        "faecher:\n  num:\n    sprache: de": "'name' fehlt",
+        "faecher:\n  num:": "'name' fehlt",
+        "faecher:\n  num: Numerik": "'name' fehlt",
+        "faecher:\n  - num": "faecher",
+        "faecher:\n  num:\n    name: B\n    deck_mode: vorlesung": "'deck_mode'",
+        "faecher:\n  num:\n    name: B\n    deck_modus: Vorlesung": "'Vorlesung'",
+        "faecher:\n  num:\n    name: B\n    deck_modus:": "thema | vorlesung",
+        "faecher:\n  num:\n    name: B\n    sprache: Deutsch": "'Deutsch'",
+        "faecher:\n  num:\n    name: B\n    rechenanteil: hohc": "'hohc'",
+    }
+    for text, erwartet in faelle.items():
+        try:
+            config_laden(text)
+        except SystemExit as e:
+            assert erwartet in str(e), (text, str(e))
+        else:
+            raise AssertionError(f"nicht erkannt: {text}")
+
+
+def test_run_sortiert_nach_vl_nummer():
+    with tempfile.TemporaryDirectory() as tmp:
+        inbox = Path(tmp) / "a" / "inbox"
+        inbox.mkdir(parents=True)
+        for n in (1, 2, 10):
+            (inbox / f"lecture-{n}.pdf").touch()
+        (inbox / "ohne.pdf").touch()  # wird übersprungen, blockiert den Rest nicht
+        cfg = {"faecher": {"a": {"name": "A"}}}
+        args = mock.Mock(fach=None, datei=None, vl=None, lang=None, nur_tsv=True)
+        with (
+            mock.patch.multiple(
+                ap, FAECHER_DIR=Path(tmp), load_config=lambda: cfg, make_client=mock.Mock()
+            ),
+            mock.patch.object(ap, "verarbeiten") as verarbeiten,
+        ):
+            ap.cmd_run(args)
+    assert [a.args[6] for a in verarbeiten.call_args_list] == ["01", "02", "10"]
+
+
 if __name__ == "__main__":
+    test_deck_modus()
+    test_config_gueltig()
+    test_config_tippfehler()
+    test_run_sortiert_nach_vl_nummer()
     test_split_pdf_abo_liest_alle_folien()
     test_abo_antwort_ist_utf8()
     test_abo_langer_prompt()
